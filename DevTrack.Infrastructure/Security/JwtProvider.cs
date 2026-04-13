@@ -25,6 +25,7 @@ public class JwtProvider : IJwtProvider
         var claims = new List<Claim>
         {
             new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new Claim("session", user.SessionId.ToString()),
             new Claim(JwtRegisteredClaimNames.Email, user.Email),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
@@ -34,14 +35,14 @@ public class JwtProvider : IJwtProvider
             claims.Add(new Claim(ClaimTypes.Role, role.Name));
         }
 
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration["Jwt:Secret"] ?? "superSecretKeyThatIsAtLeast32BytesLong"));
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration["Jwt:Secret"]!));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var token = new JwtSecurityToken(
             issuer: _configuration["Jwt:Issuer"],
             audience: _configuration["Jwt:Audience"],
             claims: claims,
-            expires: DateTime.UtcNow.AddMinutes(double.Parse(_configuration["Jwt:ExpirationInMinutes"] ?? "60")),
+            expires: DateTime.UtcNow.AddMinutes(int.Parse(_configuration["Jwt:ExpirationInMinutes"]!)),
             signingCredentials: creds
         );
 
@@ -50,7 +51,6 @@ public class JwtProvider : IJwtProvider
 
     public string HashPassword(string password)
     {
-        // Simple BCrypt wrapper equivalent
         return BCrypt.Net.BCrypt.HashPassword(password);
     }
 

@@ -1,49 +1,34 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text;
 using DevTrack.Domain.Entities;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using System.Linq;
+using Microsoft.Extensions.Configuration;
 
 namespace DevTrack.Infrastructure.Data;
 
 public static class SeedData
 {
-    public static void Initialize(IApplicationBuilder app)
+    public static async Task InitializeAsync(DevTrackDbContext db, IConfiguration config)
     {
-        using var scope = app.ApplicationServices.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<DevTrackDbContext>();
+        var email = config["Bootstrap:Email"]?.Trim().ToLowerInvariant();
+        var password = config["Bootstrap:Password"];
+        bool requested = !string.IsNullOrEmpty(email) || !string.IsNullOrEmpty(password);
+        if (requested && (string.IsNullOrEmpty(email) || email.Length > 254 ||
+            !new EmailAddressAttribute().IsValid(email) || string.IsNullOrWhiteSpace(password) ||
+            password.Length < 12 || password.Contains('\0') || Encoding.UTF8.GetByteCount(password) > 72))
+            throw new InvalidOperationException("Supply both a valid bootstrap email and a strong password.");
 
-        // We use migrate in case the DB doesn't exist
-        context.Database.Migrate();
+        await db.Database.MigrateAsync();
+        if (await db.Users.AnyAsync(u => u.Roles.Any(r => r.Name == "Admin"))) return;
+        if (!requested || await db.Users.AnyAsync(u => u.Email == email))
+            throw new InvalidOperationException("Initial bootstrap needs an unused email and password.");
 
-        if (!context.Roles.Any())
+        db.Users.Add(new User
         {
-            context.Roles.AddRange(
-                new Role { Name = "Admin" },
-                new Role { Name = "Developer" },
-                new Role { Name = "Tester" }
-            );
-            context.SaveChanges();
-        }
-
-        if (!context.Users.Any(u => u.Email == "admin@devtrack.com"))
-        {
-            var adminRole = context.Roles.FirstOrDefault(r => r.Name == "Admin");
-            var adminUser = new User
-            {
-                Name = "System Admin",
-                Email = "admin@devtrack.com",
-                // Hashed version of 'Admin123!'
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword("Admin123!")
-            };
-            
-            if (adminRole != null)
-            {
-                adminUser.Roles.Add(adminRole);
-            }
-
-            context.Users.Add(adminUser);
-            context.SaveChanges();
-        }
+            Name = "System Admin", Email = email!,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password!),
+            Roles = [await db.Roles.SingleAsync(r => r.Name == "Admin")]
+        });
+        await db.SaveChangesAsync();
     }
 }
