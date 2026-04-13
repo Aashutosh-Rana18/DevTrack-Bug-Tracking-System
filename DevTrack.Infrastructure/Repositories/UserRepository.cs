@@ -1,45 +1,41 @@
+using DevTrack.Application.DTOs;
 using DevTrack.Application.Interfaces;
+using DevTrack.Application.Services;
 using DevTrack.Domain.Entities;
 using DevTrack.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
-using System.Threading.Tasks;
 
 namespace DevTrack.Infrastructure.Repositories;
 
-public class UserRepository : IUserRepository
+public class UserRepository(DevTrackDbContext db) : IUserRepository
 {
-    private readonly DevTrackDbContext _context;
+    public Task<User?> GetUserByEmailAsync(string email) =>
+        db.Users.Include(u => u.Roles).SingleOrDefaultAsync(u => u.Email == email.ToLowerInvariant());
 
-    public UserRepository(DevTrackDbContext context)
-    {
-        _context = context;
-    }
-
-    public async Task<User?> GetUserByEmailAsync(string email)
-    {
-        return await _context.Users.Include(u => u.Roles).FirstOrDefaultAsync(u => u.Email == email);
-    }
-
-    public async Task<User?> GetUserByIdAsync(int id)
-    {
-        return await _context.Users.Include(u => u.Roles).FirstOrDefaultAsync(u => u.Id == id);
-    }
+    public Task<User?> GetUserByIdAsync(int id) =>
+        db.Users.Include(u => u.Roles).SingleOrDefaultAsync(u => u.Id == id);
 
     public async Task AddUserAsync(User user)
     {
-        await _context.Users.AddAsync(user);
-        await _context.SaveChangesAsync();
+        user.Roles.Add(await db.Roles.SingleAsync(r => r.Name == "Developer"));
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
     }
 
-    public async Task AddRoleToUserAsync(int userId, string roleName)
+    public Task<List<Account>> ListAsync() => db.Users.OrderBy(u => u.Id)
+        .Select(u => new Account(u.Id, u.Name, u.Email, u.Roles.Select(r => r.Name).Single())).ToListAsync();
+
+    public async Task RevokeAsync(int id, string? role = null)
     {
-        var user = await _context.Users.Include(u => u.Roles).FirstOrDefaultAsync(u => u.Id == userId);
-        var role = await _context.Roles.FirstOrDefaultAsync(r => r.Name == roleName);
-        
-        if (user != null && role != null)
+        var user = await GetUserByIdAsync(id) ?? throw new RequestError(404, "User not found.");
+        if (role != null)
         {
-            user.Roles.Add(role);
-            await _context.SaveChangesAsync();
+            if (role != "Developer" && await db.Bugs.AnyAsync(b => b.AssignedToId == id))
+                throw new RequestError(409, "Reassign this developer's bugs first.");
+            user.Roles.Clear();
+            user.Roles.Add(await db.Roles.SingleAsync(r => r.Name == role));
         }
+        user.SessionId = Guid.NewGuid();
+        await db.SaveChangesAsync();
     }
 }

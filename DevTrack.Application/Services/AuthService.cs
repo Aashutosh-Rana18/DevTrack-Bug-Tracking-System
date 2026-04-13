@@ -1,48 +1,31 @@
 using DevTrack.Application.DTOs;
 using DevTrack.Application.Interfaces;
 using DevTrack.Domain.Entities;
-using System;
-using System.Threading.Tasks;
 
 namespace DevTrack.Application.Services;
 
-public class AuthService : IAuthService
+public class AuthService(IUserRepository users, IJwtProvider tokens) : IAuthService
 {
-    private readonly IUserRepository _userRepository;
-    private readonly IJwtProvider _jwtProvider;
-
-    public AuthService(IUserRepository userRepository, IJwtProvider jwtProvider)
-    {
-        _userRepository = userRepository;
-        _jwtProvider = jwtProvider;
-    }
-
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request)
     {
-        var existingUser = await _userRepository.GetUserByEmailAsync(request.Email);
-        if (existingUser != null) throw new Exception("User already exists.");
+        if (await users.GetUserByEmailAsync(request.Email) != null)
+            throw new RequestError(409, "Email already registered.");
 
         var user = new User
         {
-            Name = request.Name,
-            Email = request.Email,
-            PasswordHash = _jwtProvider.HashPassword(request.Password)
+            Name = request.Name.Trim(),
+            Email = request.Email.ToLowerInvariant(),
+            PasswordHash = tokens.HashPassword(request.Password)
         };
-
-        await _userRepository.AddUserAsync(user);
-        await _userRepository.AddRoleToUserAsync(user.Id, "Developer"); // Default role
-
-        var token = _jwtProvider.GenerateToken(user);
-        return new AuthResponse { Token = token, Message = "Registration successful" };
+        await users.AddUserAsync(user);
+        return new AuthResponse(user.Id, tokens.GenerateToken(user), "Registration successful");
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request)
     {
-        var user = await _userRepository.GetUserByEmailAsync(request.Email);
-        if (user == null || !_jwtProvider.VerifyPassword(request.Password, user.PasswordHash))
-            throw new Exception("Invalid credentials.");
-
-        var token = _jwtProvider.GenerateToken(user);
-        return new AuthResponse { Token = token, Message = "Login successful" };
+        var user = await users.GetUserByEmailAsync(request.Email);
+        if (user == null || !tokens.VerifyPassword(request.Password, user.PasswordHash))
+            throw new RequestError(401, "Invalid credentials.");
+        return new AuthResponse(user.Id, tokens.GenerateToken(user), "Login successful");
     }
 }
