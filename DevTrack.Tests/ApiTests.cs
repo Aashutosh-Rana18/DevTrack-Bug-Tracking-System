@@ -102,6 +102,9 @@ public partial class ApiTests(TestHost host) : IClassFixture<TestHost>
         Assert.Single(await db.Database.GetAppliedMigrationsAsync());
         Assert.Equal(new[] { "Admin", "Developer", "Tester" }, await db.Roles.OrderBy(x => x.Name).Select(x => x.Name).ToArrayAsync());
         Assert.Single(await db.Users.Where(x => x.Email == TestHost.Admin).ToListAsync());
+        var noSeed = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
+        await SeedData.InitializeAsync(db, noSeed);
+        await Call(await Login(), "GET", "/api/users", 200);
         db.Users.Add(new User { Email = TestHost.Admin });
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
         db.ChangeTracker.Clear();

@@ -16,6 +16,9 @@ public partial class ApiTests
         Assert.Equal(input.name, (await Call(c, "GET", url, 200)).GetProperty("name").GetString());
         Assert.Contains((await Call(c, "GET", path, 200)).EnumerateArray(), x => Id(x) == id);
         await Call(admin, "POST", path, 409, input);
+        await Call(admin, "GET", "/api/projects/2147483647", 404);
+        await Call(admin, "PUT", "/api/projects/2147483647", 404, input);
+        await Call(admin, "DELETE", "/api/projects/2147483647", 404);
         foreach (var name in new[] { " ", new string('a',151) })
             await Call(admin, "PUT", url, 400, new { name });
         await Call(admin, "PUT", url, 204, new { name = "Updated" });
@@ -44,6 +47,7 @@ public partial class ApiTests
         Assert.Equal("InProgress", (await Status(dev, id, 1)).GetProperty("status").GetString());
         Assert.Equal("Resolved", (await Status(dev, id, 2)).GetProperty("status").GetString());
         Assert.Equal("Closed", (await Status(tester, id, 3)).GetProperty("status").GetString());
+        await Call(admin, "PATCH", path + "/assign", 409, (await Member()).Id);
         Assert.Equal("Open", (await Status(tester, id, 0)).GetProperty("status").GetString());
         var log = (await Call(tester, "GET", path + "/activity", 200)).EnumerateArray().ToList();
         Assert.Equal(6, log.Count);
@@ -134,6 +138,8 @@ public partial class ApiTests
         await Call(admin, "PATCH", "/api/bugs/2147483647/assign", 404, user);
         await Call(admin, "PATCH", path, 200, user);
         await Call(admin, "PATCH", path, 409, user);
+        await Call(admin, "PUT", $"/api/users/{user}/role", 409, new { role = "Tester" });
+        await Call(dev, "PUT", $"/api/bugs/{id}", 403, new { title = "Reporter only" });
         await Call(admin, "PATCH", path, 200, (await Member()).Id);
         await Call(dev, "GET", $"/api/bugs/{id}", 404);
         Assert.Empty((await Call(dev, "GET", "/api/notifications", 200)).EnumerateArray());
@@ -150,6 +156,7 @@ public partial class ApiTests
         await Status(tester, id, 1, 403);
         await Status(dev, id, 2, 409);
         await Status(dev, id, 99, 400);
+        await Status(dev, id, 3, 403);
         await Call(dev, "PATCH", path + "/status", 400, new {});
         Assert.Equal("Open", (await Call(dev, "GET", path, 200)).GetProperty("status").GetString());
         Assert.Equal(2, (await Call(dev, "GET", path + "/activity", 200)).GetArrayLength());
