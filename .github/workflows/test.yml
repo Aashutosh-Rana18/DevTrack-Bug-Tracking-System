@@ -1,0 +1,34 @@
+name: DevTrack
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Start disposable SQL Server
+        run: |
+          export MSSQL_SA_PASSWORD="Aa1!$(openssl rand -hex 20)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          echo "TEST_SQL_PASSWORD=$MSSQL_SA_PASSWORD" >> "$GITHUB_ENV"
+          docker run --name devtrack-qa-sql --rm -d -p 127.0.0.1:14349:1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD mcr.microsoft.com/mssql/server:2022-latest
+      - run: dotnet restore -p:NuGetAuditMode=all -warnaserror:NU1900,NU1901,NU1902,NU1903,NU1904
+      - run: dotnet build --no-restore -c Release
+      - run: pwsh DevTrack.Tests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+      - name: Wait for SQL
+        run: |
+          timeout 120 bash -c 'until docker logs devtrack-qa-sql 2>&1 | grep -q "ready for client connections"; do sleep 2; done'
+      - run: dotnet test --no-build -c Release --logger "console;verbosity=normal"
+      - name: Check Compose startup
+        run: |
+          export MSSQL_SA_PASSWORD="Aa1!$(openssl rand -hex 20)"
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export BOOTSTRAP_EMAIL="admin@example.test"
+          export BOOTSTRAP_PASSWORD="$(openssl rand -hex 24)"
+          docker compose up -d --build
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:7001/swagger/v1/swagger.json -o /dev/null
