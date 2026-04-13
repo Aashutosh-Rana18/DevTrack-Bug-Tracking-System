@@ -1,14 +1,14 @@
 using DevTrack.Application.DTOs;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 
 namespace DevTrack.Application.Interfaces;
 
 public interface IBugService
 {
-    Task<BugResponse> CreateBugAsync(int userId, CreateBugRequest request);
-    Task<BugResponse> AssignBugAsync(int bugId, int assignedToUserId);
-    Task<BugResponse> UpdateStatusAsync(int bugId, UpdateBugStatusRequest request);
-    Task<IEnumerable<BugResponse>> GetAllBugsAsync();
-    Task<BugResponse> GetBugByIdAsync(int id);
+    Task<BugResponse> CreateAsync(Actor actor, CreateBugRequest input);
+    Task<BugResponse> EditAsync(Actor actor, int id, EditBugRequest input);
+    Task<BugResponse> AssignAsync(Actor actor, int id, int userId);
+    Task<BugResponse> UpdateStatusAsync(Actor actor, int id, UpdateBugStatusRequest input);
+    Task<IEnumerable<BugResponse>> ListAsync(Actor actor);
+    Task<BugResponse> GetAsync(Actor actor, int id);
+    Task DeleteAsync(Actor actor, int id);
 }

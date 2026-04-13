@@ -1,58 +1,57 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using DevTrack.Application.DTOs;
 using DevTrack.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
-using System.Threading.Tasks;
 
 namespace DevTrack.API.Controllers;
 
-[Authorize]
-[ApiController]
-[Route("api/[controller]")]
-public class BugController : ControllerBase
+[ApiController, Authorize, Route("api/bugs")]
+public class BugController(IBugService service, IBugRepository bugs) : ControllerBase
 {
-    private readonly IBugService _bugService;
+    private Actor Caller => new(int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!),
+        User.FindFirstValue(ClaimTypes.Role)!);
 
-    public BugController(IBugService bugService)
+    [HttpPost, Authorize(Roles = "Tester,Admin")]
+    public async Task<IActionResult> Create(CreateBugRequest input)
     {
-        _bugService = bugService;
-    }
-
-    [HttpPost]
-    public async Task<IActionResult> CreateBug([FromBody] CreateBugRequest request)
-    {
-        var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var response = await _bugService.CreateBugAsync(userId, request);
-        return CreatedAtAction(nameof(GetBugById), new { id = response.Id }, response);
+        var bug = await service.CreateAsync(Caller, input);
+        return CreatedAtAction(nameof(Get), new { id = bug.Id }, bug);
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAllBugs()
+    public async Task<IActionResult> List() => Ok(await service.ListAsync(Caller));
+
+    [HttpGet("{id:int}")]
+    public async Task<IActionResult> Get(int id) => Ok(await service.GetAsync(Caller, id));
+
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> Edit(int id, EditBugRequest input) =>
+        Ok(await service.EditAsync(Caller, id, input));
+
+    [HttpDelete("{id:int}"), Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Delete(int id)
     {
-        var bugs = await _bugService.GetAllBugsAsync();
-        return Ok(bugs);
+        await service.DeleteAsync(Caller, id);
+        return NoContent();
     }
 
-    [HttpGet("{id}")]
-    public async Task<IActionResult> GetBugById(int id)
+    [HttpPatch("{id:int}/assign"), Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Assign(int id, [FromBody, Range(1, int.MaxValue)] int assignedToUserId) =>
+        Ok(await service.AssignAsync(Caller, id, assignedToUserId));
+
+    [HttpPatch("{id:int}/status")]
+    public async Task<IActionResult> UpdateStatus(int id, UpdateBugStatusRequest input) =>
+        Ok(await service.UpdateStatusAsync(Caller, id, input));
+
+    [HttpGet("{id:int}/activity")]
+    public async Task<IActionResult> History(int id)
     {
-        var bug = await _bugService.GetBugByIdAsync(id);
-        return Ok(bug);
+        await bugs.GetAsync(Caller, id);
+        return Ok(await bugs.ActivityAsync(id));
     }
 
-    [Authorize(Roles = "Admin,Developer")]
-    [HttpPatch("{id}/assign")]
-    public async Task<IActionResult> AssignBug(int id, [FromBody] int assignedToUserId)
-    {
-        var response = await _bugService.AssignBugAsync(id, assignedToUserId);
-        return Ok(response);
-    }
-
-    [HttpPatch("{id}/status")]
-    public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateBugStatusRequest request)
-    {
-        var response = await _bugService.UpdateStatusAsync(id, request);
-        return Ok(response);
-    }
+    [HttpGet("/api/notifications")]
+    public async Task<IActionResult> Notifications() => Ok(await bugs.InboxAsync(Caller.Id));
 }

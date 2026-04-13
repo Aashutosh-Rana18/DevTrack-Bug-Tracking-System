@@ -1,100 +1,73 @@
 using DevTrack.Application.DTOs;
 using DevTrack.Application.Interfaces;
 using DevTrack.Domain.Entities;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
+using DevTrack.Domain.Enums;
 
 namespace DevTrack.Application.Services;
 
-public class BugService : IBugService
+public class BugService(IBugRepository bugs, IProjectRepository projects, IUserRepository users) : IBugService
 {
-    private readonly IBugRepository _bugRepository;
-    private readonly IProjectRepository _projectRepository;
-    private readonly IUserRepository _userRepository;
+    private static BugResponse View(Bug b) => new(b.Id, b.Title, b.Description, b.Status.ToString(),
+        b.Priority.ToString(), b.ProjectId, b.CreatedById, b.AssignedToId, b.CreatedAt, b.UpdatedAt);
 
-    public BugService(IBugRepository bugRepository, IProjectRepository projectRepository, IUserRepository userRepository)
+    public async Task<BugResponse> GetAsync(Actor actor, int id) => View(await bugs.GetAsync(actor, id));
+    public async Task<IEnumerable<BugResponse>> ListAsync(Actor actor) =>
+        (await bugs.ListAsync(actor)).Select(View);
+
+    public async Task<BugResponse> CreateAsync(Actor actor, CreateBugRequest input)
     {
-        _bugRepository = bugRepository;
-        _projectRepository = projectRepository;
-        _userRepository = userRepository;
-    }
-
-    public async Task<BugResponse> CreateBugAsync(int userId, CreateBugRequest request)
-    {
-        var project = await _projectRepository.GetByIdAsync(request.ProjectId);
-        if (project == null) throw new Exception("Project not found.");
-
+        if (await projects.GetByIdAsync(input.ProjectId) == null)
+            throw new RequestError(404, "Project not found.");
         var bug = new Bug
         {
-            Title = request.Title,
-            Description = request.Description,
-            Priority = request.Priority,
-            ProjectId = request.ProjectId,
-            CreatedById = userId
+            Title = input.Title.Trim(), Description = input.Description, Priority = input.Priority,
+            ProjectId = input.ProjectId, CreatedById = actor.Id
         };
-
-        await _bugRepository.AddAsync(bug);
-        return MapToDto(bug);
+        await bugs.SaveAsync(bug, actor, "Reported");
+        return View(bug);
     }
 
-    public async Task<BugResponse> AssignBugAsync(int bugId, int assignedToUserId)
+    public async Task<BugResponse> EditAsync(Actor actor, int id, EditBugRequest input)
     {
-        var bug = await _bugRepository.GetByIdAsync(bugId);
-        if (bug == null) throw new Exception("Bug not found.");
-
-        var user = await _userRepository.GetUserByIdAsync(assignedToUserId);
-        if (user == null) throw new Exception("User not found.");
-
-        bug.AssignedToId = assignedToUserId;
-        bug.UpdatedAt = DateTime.UtcNow;
-
-        await _bugRepository.UpdateAsync(bug);
-        // Here you could trigger email notification mock
-        Console.WriteLine($"[Mock Email] Bug '{bug.Title}' assigned to {user.Email}");
-
-        return MapToDto(bug);
+        var bug = await bugs.GetAsync(actor, id);
+        if (!actor.Admin && actor.Id != bug.CreatedById) throw new RequestError(403, "Reporter only.");
+        bug.Title = input.Title.Trim();
+        bug.Description = input.Description;
+        bug.Priority = input.Priority;
+        await bugs.SaveAsync(bug, actor, "Edited details");
+        return View(bug);
     }
 
-    public async Task<BugResponse> UpdateStatusAsync(int bugId, UpdateBugStatusRequest request)
+    public async Task<BugResponse> AssignAsync(Actor actor, int id, int userId)
     {
-        var bug = await _bugRepository.GetByIdAsync(bugId);
-        if (bug == null) throw new Exception("Bug not found.");
-
-        bug.Status = request.Status;
-        bug.UpdatedAt = DateTime.UtcNow;
-
-        await _bugRepository.UpdateAsync(bug);
-        return MapToDto(bug);
+        var bug = await bugs.GetAsync(actor, id);
+        var user = await users.GetUserByIdAsync(userId) ?? throw new RequestError(404, "User not found.");
+        if (!user.Roles.Any(r => r.Name == "Developer"))
+            throw new RequestError(400, "Assign a developer.");
+        if (bug.AssignedToId == userId || bug.Status is BugStatus.Closed or BugStatus.Resolved)
+            throw new RequestError(409, "Choose a different developer for an active bug.");
+        bug.AssignedToId = userId;
+        await bugs.SaveAsync(bug, actor, $"Assigned to user {userId}", userId);
+        return View(bug);
     }
 
-    public async Task<IEnumerable<BugResponse>> GetAllBugsAsync()
+    public async Task<BugResponse> UpdateStatusAsync(Actor actor, int id, UpdateBugStatusRequest input)
     {
-        var bugs = await _bugRepository.GetAllAsync();
-        return bugs.Select(MapToDto);
+        var bug = await bugs.GetAsync(actor, id);
+        var next = input.Status!.Value;
+        bool allowed = next is BugStatus.InProgress or BugStatus.Resolved
+            ? actor.Role == "Developer" && actor.Id == bug.AssignedToId
+            : actor.Admin || actor.Id == bug.CreatedById;
+        if (!allowed) throw new RequestError(403, "Status change not permitted.");
+        if (!bug.CanTransition(next)) throw new RequestError(409, "Invalid status transition.");
+        bug.Status = next;
+        await bugs.SaveAsync(bug, actor, $"Status changed to {next}");
+        return View(bug);
     }
 
-    public async Task<BugResponse> GetBugByIdAsync(int id)
+    public async Task DeleteAsync(Actor actor, int id)
     {
-        var bug = await _bugRepository.GetByIdAsync(id);
-        if (bug == null) throw new Exception("Bug not found.");
-        return MapToDto(bug);
-    }
-
-    private BugResponse MapToDto(Bug bug)
-    {
-        return new BugResponse
-        {
-            Id = bug.Id,
-            Title = bug.Title,
-            Description = bug.Description,
-            Status = bug.Status.ToString(),
-            Priority = bug.Priority.ToString(),
-            ProjectId = bug.ProjectId,
-            CreatedById = bug.CreatedById,
-            AssignedToId = bug.AssignedToId,
-            CreatedAt = bug.CreatedAt
-        };
+        var bug = await bugs.GetAsync(actor, id);
+        await bugs.SaveAsync(bug, actor, "Deleted", delete: true);
     }
 }
