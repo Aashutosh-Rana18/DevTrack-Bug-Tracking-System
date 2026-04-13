@@ -1,0 +1,16 @@
+**/bin/
+**/obj/
+.vs/
+.env
+.env.*
+!.env.example
+TestResults/
+*.user
+*.trx
+*.log
+artifacts/
+*.local
+**/appsettings.*.local.json
+
+
+mail/
