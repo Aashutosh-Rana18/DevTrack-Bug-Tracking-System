@@ -1,0 +1,13 @@
+**/bin
+**/obj
+.env*
+.git
+.github
+*.md
+*.local
+DevTrack.Tests
+TestResults
+artifacts
+
+
+docs/
