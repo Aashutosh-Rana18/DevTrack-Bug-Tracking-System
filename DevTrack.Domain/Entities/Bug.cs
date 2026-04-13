@@ -6,6 +6,12 @@ namespace DevTrack.Domain.Entities;
 
 public class Bug
 {
+    public bool CanTransition(BugStatus next) => AssignedToId.HasValue && (Status, next) is
+        (BugStatus.Open, BugStatus.InProgress) or
+        (BugStatus.InProgress, BugStatus.Resolved) or
+        (BugStatus.Resolved, BugStatus.Closed or BugStatus.Open) or
+        (BugStatus.Closed, BugStatus.Open);
+
     public int Id { get; set; }
     public string Title { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
