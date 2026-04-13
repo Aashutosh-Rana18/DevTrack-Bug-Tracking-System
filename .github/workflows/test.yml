@@ -24,11 +24,17 @@ jobs:
         run: |
           timeout 120 bash -c 'until docker logs devtrack-qa-sql 2>&1 | grep -q "ready for client connections"; do sleep 2; done'
       - run: dotnet test --no-build -c Release --logger "console;verbosity=normal"
-      - name: Check Compose startup
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Exercise the team workflow on a fresh Compose stack
         run: |
           export MSSQL_SA_PASSWORD="Aa1!$(openssl rand -hex 20)"
           export JWT_SECRET="$(openssl rand -hex 32)"
           export BOOTSTRAP_EMAIL="admin@example.test"
           export BOOTSTRAP_PASSWORD="$(openssl rand -hex 24)"
+          umask 077
+          printf 'BOOTSTRAP_EMAIL=%s\nBOOTSTRAP_PASSWORD=%s\n' "$BOOTSTRAP_EMAIL" "$BOOTSTRAP_PASSWORD" > .env
           docker compose up -d --build
           curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:7001/swagger/v1/swagger.json -o /dev/null
+          node scripts/smoke.mjs
